@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Radar</title>
+<style>
+  :root {
+    --accent: #4fc3f7;
+    --glass: rgba(10, 18, 36, 0.78);
+    --line: rgba(79, 195, 247, 0.28);
+    --text: #e8f4ff;
+    --muted: #8fa6c2;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #050a14; color: var(--text);
+    font-family: Roboto, "Segoe UI", system-ui, sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+  .glass {
+    background: var(--glass);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-radius: 14px;
+  }
+
+  #top {
+    position: fixed; top: 10px; left: 10px; right: 10px;
+    display: flex; gap: 8px; align-items: center; pointer-events: none;
+  }
+  #status { padding: 6px 12px; font-size: 12px; font-weight: 700; letter-spacing: .08em; display: flex; align-items: center; gap: 8px; }
+  #status .dot { width: 8px; height: 8px; border-radius: 50%; background: #607d8b; }
+  #status.on .dot { background: #69f0ae; box-shadow: 0 0 10px #69f0ae; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .35; } }
+  #count { padding: 6px 12px; font-size: 12px; color: var(--muted); }
+  #count b { color: var(--text); }
+
+  #legend {
+    position: fixed; top: 50px; left: 0; right: 0; padding: 0 10px;
+    display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  }
+  #legend::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: none; padding: 5px 10px; font-size: 12px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--line); color: var(--text);
+    display: flex; align-items: center; gap: 5px;
+  }
+  .chip .sw { width: 8px; height: 8px; border-radius: 50%; }
+  .chip.off { opacity: .35; text-decoration: line-through; }
+
+  #zoom {
+    position: fixed; right: 10px; top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  #zoom button {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: var(--glass); border: 1px solid var(--line); color: var(--text);
+    font-size: 20px; font-weight: 600; display: grid; place-items: center; padding: 0;
+  }
+  #zoom button:active { background: rgba(79, 195, 247, .3); }
+  #zoom #zview { font-size: 13px; }
+  #zlevel { text-align: center; font-size: 10px; color: var(--muted); }
+
+  #hint {
+    position: fixed; left: 10px; bottom: 12px; right: 90px;
+    font-size: 11px; color: var(--muted); pointer-events: none;
+    transition: opacity .6s;
+  }
+
+  #empty {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    text-align: center; font-size: 14px; color: var(--muted); pointer-events: none;
+    padding: 14px 18px; max-width: 260px;
+  }
+
+  #panel {
+    position: fixed; left: 10px; right: 10px; bottom: 84px;
+    padding: 12px 14px; transition: transform .25s ease, opacity .25s ease;
+  }
+  #panel.hidden { transform: translateY(30px); opacity: 0; pointer-events: none; }
+  #panel .row { display: flex; gap: 12px; align-items: center; }
+  #p-icon { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 24px; flex: none; }
+  #p-name { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #p-cat { font-size: 12px; }
+  #p-meta { font-size: 11px; color: var(--muted); margin-top: 2px; word-break: break-all; }
+  #p-stats { display: flex; gap: 8px; margin-top: 10px; }
+  .stat { flex: 1; background: rgba(255, 255, 255, .05); border-radius: 10px; padding: 6px 8px; }
+  .stat .v { font-size: 16px; font-weight: 700; }
+  .stat .k { font-size: 10px; color: var(--muted); }
+  #p-warn { margin-top: 8px; font-size: 12px; color: #ff8a80; font-weight: 600; }
+  #p-actions { display: flex; gap: 8px; margin-top: 10px; }
+  #p-actions button {
+    flex: 1; height: 38px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .06); color: var(--text);
+  }
+  #p-actions button.primary { background: var(--accent); color: #00222e; border: none; }
+  #p-close { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 20px; padding: 4px 6px; }
+
+  #err { position: fixed; inset: 0; display: none; place-items: center; text-align: center; padding: 30px; color: var(--muted); }
+</style>
+<script type="importmap">
+  { "imports": { "three": "./lib/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="top">
+  <div id="status" class="glass"><span class="dot"></span><span id="status-text">BERHENTI</span></div>
+  <div id="count" class="glass"></div>
+</div>
+<div id="legend"></div>
+
+<div id="zoom">
+  <button id="zin" aria-label="Perbesar">+</button>
+  <div id="zlevel">1.0×</div>
+  <button id="zout" aria-label="Perkecil">−</button>
+  <button id="zview" aria-label="Ganti sudut pandang">2D</button>
+  <button id="zreset" aria-label="Atur ulang">⟲</button>
+</div>
+
+<div id="hint">Geser: putar · Cubit: zoom · Ketuk perangkat: detail</div>
+<div id="empty" class="glass">Belum ada sinyal.<br>Ketuk <b>Mulai pindai</b> untuk mencari perangkat di sekitar.</div>
+
+<div id="panel" class="glass hidden">
+  <div class="row">
+    <div id="p-icon"></div>
+    <div style="min-width:0;flex:1">
+      <div id="p-name"></div>
+      <div id="p-cat"></div>
+      <div id="p-meta"></div>
+    </div>
+    <button id="p-close" aria-label="Tutup">✕</button>
+  </div>
+  <div id="p-stats">
+    <div class="stat"><div class="v" id="p-rssi">—</div><div class="k">Kekuatan sinyal</div></div>
+    <div class="stat"><div class="v" id="p-dist">—</div><div class="k">Perkiraan jarak</div></div>
+    <div class="stat"><div class="v" id="p-seen">—</div><div class="k">Terakhir terlihat</div></div>
+  </div>
+  <div id="p-warn"></div>
+  <div id="p-actions">
+    <button id="p-focus">🔍 Dekati</button>
+    <button id="p-track" class="primary">🎯 Lacak</button>
+  </div>
+</div>
+
+<div id="err">Tampilan 3D tidak didukung di perangkat ini (WebGL tidak tersedia).<br>Gunakan tab Daftar.</div>
+
+<script type="module" src="./radar.js"></script>
+</body>
+</html>

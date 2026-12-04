@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +46,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.oktav.sinyalradar.ui.DeviceListScreen
 import id.oktav.sinyalradar.ui.NoticeCard
 import id.oktav.sinyalradar.ui.Permissions
-import id.oktav.sinyalradar.ui.RadarScreen
+import id.oktav.sinyalradar.ui.Radar3DScreen
+import id.oktav.sinyalradar.ui.RadarWebView
 import id.oktav.sinyalradar.ui.ScanViewModel
 import id.oktav.sinyalradar.ui.SinyalTheme
 import id.oktav.sinyalradar.ui.SystemStatus
@@ -104,6 +106,11 @@ fun SinyalRadarApp(vm: ScanViewModel, requestPermissions: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val devices = remember(deviceMap) { deviceMap.values.toList() }
     val tracked = trackedKey?.let { deviceMap[it] }
+
+    // Radar 3D dibuat sekali dan dipakai ulang saat berpindah tab.
+    val context = LocalContext.current
+    val radarView = remember { RadarWebView(context) }
+    DisposableEffect(radarView) { onDispose { radarView.destroy() } }
 
     val onTrack: (id.oktav.sinyalradar.model.Device) -> Unit = {
         vm.track(it.key)
@@ -174,7 +181,10 @@ fun SinyalRadarApp(vm: ScanViewModel, requestPermissions: () -> Unit) {
                         onTrack = onTrack,
                         onRescanLan = { vm.startLan() },
                     )
-                    1 -> RadarScreen(devices, now, scanning, onTrack)
+                    1 -> Radar3DScreen(radarView, devices, now, scanning) { key ->
+                        vm.track(key)
+                        tab = 2
+                    }
                     else -> TrackerScreen(
                         device = tracked,
                         history = history,

@@ -4,7 +4,7 @@ Aplikasi Android untuk mendeteksi perangkat elektronik yang memancarkan sinyal d
 
 ## Fitur
 1. **Pindai semua** — Bluetooth LE, Bluetooth klasik, jaringan Wi-Fi, dan perangkat di jaringan Wi-Fi yang sama (kamera IP, TV, printer). Diurutkan dari sinyal terkuat, lengkap dengan perkiraan jarak.
-2. **Radar** — perangkat digambarkan sebagai titik; makin dekat ke pusat, makin dekat ke Anda.
+2. **Radar 3D (three.js)** — setiap jenis perangkat tampil sebagai model 3D sendiri (ponsel, laptop, headphone, jam pintar, TV, router, kamera CCTV, pelacak, printer, keyboard, IoT, mobil, dll.). Bisa diputar, dicubit untuk zoom, beralih tampilan 2D/3D, dan diketuk untuk melihat detail. Bekerja offline.
 3. **Mode Pelacak "panas-dingin"** — pilih satu perangkat, lalu ikuti angka dan bunyi bip untuk menemukan letaknya.
 4. **Deteksi pelacak tersembunyi** — mengenali AirTag/Find My, Samsung SmartTag, Tile, dan pelacak Google Find Hub, serta memberi peringatan jika ada pelacak yang terus berada di dekat Anda.
 
@@ -21,6 +21,9 @@ Aplikasi Android untuk mendeteksi perangkat elektronik yang memancarkan sinyal d
 - Pindai jaringan lokal hanya pada jaringan milik Anda sendiri.
 
 Semua data hanya disimpan di HP selama aplikasi terbuka; tidak ada yang dikirim ke internet.
+
+## Lisensi pihak ketiga
+three.js (MIT) — lihat `app/src/main/assets/radar/lib/three-LICENSE.txt`.
 
 ## Build
 APK dibangun otomatis oleh GitHub Actions setiap ada perubahan di branch `main` (lihat `.github/workflows/build.yml`).

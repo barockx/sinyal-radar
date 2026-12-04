@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.oktav.sinyalradar.model.Device
 import id.oktav.sinyalradar.model.SourceType
+import id.oktav.sinyalradar.model.kind
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -62,13 +63,7 @@ fun typeColor(d: Device): Color = when {
     else -> Color(0xFFBA68C8)
 }
 
-fun typeEmoji(d: Device): String = when {
-    d.isTracker -> "🏷️"
-    d.category.contains("Kamera") -> "📷"
-    d.type == SourceType.WIFI -> "📶"
-    d.type == SourceType.LAN -> "💻"
-    else -> "🔵"
-}
+fun typeEmoji(d: Device): String = d.kind.emoji
 
 /** 0 = sangat lemah (±-100 dBm), 1 = sangat kuat (±-35 dBm). */
 fun strength(rssi: Int?): Float =
