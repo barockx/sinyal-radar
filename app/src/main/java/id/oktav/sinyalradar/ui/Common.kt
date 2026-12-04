@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,13 +123,26 @@ fun DeviceCard(d: Device, now: Long, onTrack: ((Device) -> Unit)?) {
             Spacer(Modifier.width(12.dp))
 
             Column(Modifier.weight(1f)) {
+                val name = d.name?.takeIf { it.isNotBlank() }
                 Text(
-                    d.displayName,
+                    name ?: (d.trackerType ?: d.category),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(d.category, style = MaterialTheme.typography.bodySmall, color = color)
+                if (name != null) {
+                    Text(d.category, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    d.nameSource?.let {
+                        Text("👤 Nama dari: $it", style = MaterialTheme.typography.labelSmall, color = muted)
+                    }
+                } else {
+                    Text(
+                        "Nama tidak disiarkan",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = muted,
+                        fontStyle = FontStyle.Italic,
+                    )
+                }
                 Text(
                     listOfNotNull(d.type.label, d.address, d.vendor).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,

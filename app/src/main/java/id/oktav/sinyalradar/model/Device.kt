@@ -32,6 +32,8 @@ data class Device(
     val suspicious: Boolean = false,
     /** Pelacak yang terus berada di dekat pengguna (lama atau berpindah lokasi). */
     val followAlert: Boolean = false,
+    /** Dari mana nama perangkat didapat (Siaran Bluetooth, Dipasangkan, mDNS, NetBIOS, UPnP, DNS lokal, SSID). */
+    val nameSource: String? = null,
 ) {
     val isTracker: Boolean get() = trackerType != null
 

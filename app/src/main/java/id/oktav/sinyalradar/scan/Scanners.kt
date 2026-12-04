@@ -69,7 +69,8 @@ class BleScanner(context: Context, private val onResult: (BleResult) -> Unit) {
 @SuppressLint("MissingPermission")
 class ClassicScanner(
     private val context: Context,
-    private val onFound: (BluetoothDevice, Int?) -> Unit,
+    private val onFound: (BluetoothDevice, Int?, String?) -> Unit,
+    private val onName: (BluetoothDevice, String) -> Unit,
 ) {
     private val adapter: BluetoothAdapter? =
         context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -84,7 +85,15 @@ class ClassicScanner(
                         intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java,
                     ) ?: return
                     val raw = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE).toInt()
-                    onFound(dev, if (raw == Short.MIN_VALUE.toInt()) null else raw)
+                    val name = intent.getStringExtra(BluetoothDevice.EXTRA_NAME)?.takeIf { it.isNotBlank() }
+                    onFound(dev, if (raw == Short.MIN_VALUE.toInt()) null else raw, name)
+                }
+                BluetoothDevice.ACTION_NAME_CHANGED -> {
+                    val dev = IntentCompat.getParcelableExtra(
+                        intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java,
+                    ) ?: return
+                    val name = intent.getStringExtra(BluetoothDevice.EXTRA_NAME)?.takeIf { it.isNotBlank() } ?: return
+                    onName(dev, name)
                 }
                 BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> if (active) discover()
             }
@@ -98,6 +107,7 @@ class ClassicScanner(
         if (!registered) {
             val filter = IntentFilter().apply {
                 addAction(BluetoothDevice.ACTION_FOUND)
+                addAction(BluetoothDevice.ACTION_NAME_CHANGED)
                 addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             }
             ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)

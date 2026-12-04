@@ -27,6 +27,7 @@ object LanScanner {
         val hostname: String?,
         val openPorts: List<Int>,
         val isGateway: Boolean,
+        val netbiosName: String? = null,
     )
 
     // Diurutkan dari yang paling umum agar cepat.
@@ -110,7 +111,8 @@ object LanScanner {
         } catch (_: Exception) {
             null
         }
-        return Host(ip, hostname, open, isGateway)
+        val netbios = NetBios.query(ip)
+        return Host(ip, hostname, open, isGateway, netbios)
     }
 
     private enum class Probe { OPEN, REFUSED, NONE }

@@ -91,6 +91,7 @@ fun radarJson(devices: Collection<Device>, now: Long, scanning: Boolean): String
         o.put("key", d.key)
         o.put("name", d.name?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
         o.put("cat", d.category)
+        o.put("nsrc", d.nameSource ?: JSONObject.NULL)
         o.put("kind", d.kind.name)
         o.put("type", if (d.type == SourceType.BT_CLASSIC) "BT" else d.type.name)
         o.put("typeLabel", d.type.label)

@@ -22,6 +22,28 @@ object DeviceStore {
 
     private val firstLocation = ConcurrentHashMap<String, Location>()
 
+    /** Sumber nama yang lebih dapat dipercaya menang atas sumber yang lebih lemah. */
+    private fun namePriority(source: String?): Int = when (source) {
+        "Dipasangkan" -> 6
+        "mDNS", "UPnP" -> 5
+        "NetBIOS" -> 4
+        "Siaran Bluetooth", "Bluetooth", "SSID Wi-Fi" -> 3
+        "DNS lokal" -> 2
+        null -> 0
+        else -> 1
+    }
+
+    /** Memperbarui nama perangkat yang sudah ada (tanpa mengubah sinyal/waktu terlihat). */
+    fun rename(key: String, name: String, source: String) {
+        if (name.isBlank()) return
+        _devices.update { map ->
+            val old = map[key] ?: return@update map
+            if (old.name != null && namePriority(source) < namePriority(old.nameSource)) return@update map
+            if (old.name == name && old.nameSource == source) return@update map
+            map + (key to old.copy(name = name, nameSource = source))
+        }
+    }
+
     fun upsert(incoming: Device, location: Location? = null) {
         var movedWithUser = false
         if (incoming.isTracker && location != null) {
@@ -43,8 +65,11 @@ object DeviceStore {
                 }
                 val longPresence = incoming.isTracker &&
                     (incoming.lastSeen - old.firstSeen) >= FOLLOW_TIME_MS
+                val useNewName = incoming.name != null &&
+                    (old.name == null || namePriority(incoming.nameSource) >= namePriority(old.nameSource))
                 incoming.copy(
-                    name = incoming.name ?: old.name,
+                    name = if (useNewName) incoming.name else old.name,
+                    nameSource = if (useNewName) incoming.nameSource else old.nameSource,
                     rssi = smooth,
                     firstSeen = old.firstSeen,
                     seenCount = old.seenCount + 1,

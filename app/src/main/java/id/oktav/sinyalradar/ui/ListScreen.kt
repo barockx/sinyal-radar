@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import id.oktav.sinyalradar.model.Device
 import id.oktav.sinyalradar.model.SourceType
 
-private val FILTERS = listOf("Semua", "Bluetooth", "Wi-Fi", "Jaringan", "Pelacak", "Perlu dicek")
+private val FILTERS = listOf("Semua", "Bernama", "Bluetooth", "Wi-Fi", "Jaringan", "Pelacak", "Perlu dicek")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,11 +52,12 @@ fun DeviceListScreen(
         devices
             .filter {
                 when (filter) {
-                    1 -> it.type == SourceType.BLE || it.type == SourceType.BT_CLASSIC
-                    2 -> it.type == SourceType.WIFI
-                    3 -> it.type == SourceType.LAN
-                    4 -> it.isTracker
-                    5 -> it.suspicious || it.isTracker
+                    1 -> !it.name.isNullOrBlank()
+                    2 -> it.type == SourceType.BLE || it.type == SourceType.BT_CLASSIC
+                    3 -> it.type == SourceType.WIFI
+                    4 -> it.type == SourceType.LAN
+                    5 -> it.isTracker
+                    6 -> it.suspicious || it.isTracker
                     else -> true
                 }
             }
@@ -79,8 +80,9 @@ fun DeviceListScreen(
             ) {
                 FILTERS.forEachIndexed { i, label ->
                     val count = when (i) {
-                        4 -> trackers.size
-                        5 -> devices.count { it.suspicious || it.isTracker }
+                        1 -> devices.count { !it.name.isNullOrBlank() }
+                        5 -> trackers.size
+                        6 -> devices.count { it.suspicious || it.isTracker }
                         else -> null
                     }
                     FilterChip(

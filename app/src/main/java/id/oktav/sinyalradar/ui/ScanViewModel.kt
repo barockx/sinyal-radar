@@ -22,6 +22,9 @@ import id.oktav.sinyalradar.scan.ClassicScanner
 import id.oktav.sinyalradar.scan.Identify
 import id.oktav.sinyalradar.scan.LanScanner
 import id.oktav.sinyalradar.scan.LocationTracker
+import id.oktav.sinyalradar.scan.MdnsDiscovery
+import id.oktav.sinyalradar.scan.NetName
+import id.oktav.sinyalradar.scan.Ssdp
 import id.oktav.sinyalradar.scan.WifiScanner
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -97,7 +100,15 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     private val location = LocationTracker(app)
     private val ble = BleScanner(app) { onBle(it) }
-    private val classic = ClassicScanner(app) { dev, rssi -> onClassic(dev, rssi) }
+    private val classic = ClassicScanner(
+        app,
+        onFound = { dev, rssi, name -> onClassic(dev, rssi, name) },
+        onName = { dev, name -> onClassicName(dev, name) },
+    )
+    private val mdns = MdnsDiscovery(app, viewModelScope) { onNetName(it) }
+
+    /** Nama perangkat yang pernah dipasangkan dengan HP ini (alamat → nama/alias). */
+    private var bondedNames: Map<String, String> = emptyMap()
     private val wifi = WifiScanner(app, viewModelScope) { onWifi(it) }
     private var lanJob: Job? = null
 
@@ -138,7 +149,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     fun start() {
         refreshStatus()
         _scanning.value = true
+        loadBonded()
         location.start()
+        mdns.start()
         ble.start()
         if (_trackedKey.value == null) classic.start()
         wifi.start()
@@ -151,6 +164,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         classic.stop()
         wifi.stop()
         location.stop()
+        mdns.stop()
         lanJob?.cancel()
         _lanProgress.value = null
     }
@@ -160,11 +174,13 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         lanJob = viewModelScope.launch {
             _lanMessage.value = null
             _lanProgress.value = 0
+            val upnp = launch { Ssdp.discover(ctx) { onNetName(it) } }
             val message = LanScanner.scan(
                 ctx,
                 onProgress = { _lanProgress.value = it },
                 onHost = { onLanHost(it) },
             )
+            upnp.join()
             _lanMessage.value = message
             _lanProgress.value = null
         }
@@ -212,13 +228,23 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         val record = r.scanRecord
         val address = r.device.address ?: return
-        val name = record?.deviceName ?: safe { r.device.name }
+        val advertised = record?.deviceName?.takeIf { it.isNotBlank() }
+        val bonded = bondedNames[address]
+        val cached = if (advertised == null && bonded == null) safe { r.device.name }?.takeIf { it.isNotBlank() } else null
+        val name = bonded ?: advertised ?: cached
+        val nameSource = when {
+            bonded != null -> "Dipasangkan"
+            advertised != null -> "Siaran Bluetooth"
+            cached != null -> "Bluetooth"
+            else -> null
+        }
         val tracker = Identify.tracker(record)
         val vendor = Identify.vendor(address, checkRandom = false)
         val device = Device(
             key = "BLE:$address",
             type = SourceType.BLE,
             name = name,
+            nameSource = nameSource,
             address = address,
             rssi = r.rssi,
             rawRssi = r.rssi,
@@ -235,16 +261,24 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun onClassic(dev: BluetoothDevice, rssi: Int?) {
+    private fun onClassic(dev: BluetoothDevice, rssi: Int?, broadcastName: String?) {
         val now = System.currentTimeMillis()
         val address = dev.address ?: return
-        val name = safe { dev.name }
+        val bonded = bondedNames[address]
+        val cached = safe { dev.name }?.takeIf { it.isNotBlank() }
+        val name = bonded ?: broadcastName ?: cached
+        val nameSource = when {
+            bonded != null -> "Dipasangkan"
+            name != null -> "Siaran Bluetooth"
+            else -> null
+        }
         val major = safe { dev.bluetoothClass?.majorDeviceClass }
         val vendor = Identify.vendor(address, checkRandom = false)
         val device = Device(
             key = "BT:$address",
             type = SourceType.BT_CLASSIC,
             name = name,
+            nameSource = nameSource,
             address = address,
             rssi = rssi,
             rawRssi = rssi,
@@ -255,7 +289,65 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             suspicious = Identify.isSuspiciousName(name) || Identify.isSuspiciousVendor(vendor),
         )
         DeviceStore.upsert(device)
+        // Perangkat dual-mode memakai alamat yang sama untuk Bluetooth klasik dan BLE.
+        if (name != null && nameSource != null) DeviceStore.rename("BLE:$address", name, nameSource)
         pushHistory(device.key, rssi)
+    }
+
+    private fun onClassicName(dev: BluetoothDevice, name: String) {
+        val address = dev.address ?: return
+        val source = if (bondedNames.containsKey(address)) "Dipasangkan" else "Siaran Bluetooth"
+        DeviceStore.rename("BT:$address", bondedNames[address] ?: name, source)
+        DeviceStore.rename("BLE:$address", bondedNames[address] ?: name, source)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun loadBonded() {
+        val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        val devices = safe { adapter.bondedDevices } ?: return
+        val map = HashMap<String, String>()
+        for (d in devices) {
+            val address = safe { d.address } ?: continue
+            val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) safe { d.alias } else null
+            val name = alias?.takeIf { it.isNotBlank() } ?: safe { d.name }?.takeIf { it.isNotBlank() } ?: continue
+            map[address] = name
+        }
+        bondedNames = map
+    }
+
+    /** Nama dari mDNS / UPnP untuk perangkat di jaringan Wi-Fi yang sama. */
+    private fun onNetName(n: NetName) {
+        val key = "LAN:${n.ip}"
+        val existing = DeviceStore.devices.value[key]
+        val now = System.currentTimeMillis()
+        val genericCategory = existing == null ||
+            existing.category.startsWith("Perangkat aktif") ||
+            existing.category.startsWith("Perangkat dengan panel")
+        val category = if (genericCategory || existing == null) n.categoryHint ?: existing?.category ?: "Perangkat jaringan" else existing.category
+        val modelText = n.model?.let { "Model: $it" }
+        val oldDetails: String? = existing?.details
+        val details: String? = when {
+            modelText == null -> oldDetails
+            oldDetails == null -> modelText
+            oldDetails.contains(modelText) -> oldDetails
+            else -> "$oldDetails · $modelText"
+        }
+        DeviceStore.upsert(
+            Device(
+                key = key,
+                type = SourceType.LAN,
+                name = n.name,
+                nameSource = n.source,
+                address = n.ip,
+                rssi = null,
+                rawRssi = null,
+                category = category,
+                details = details,
+                firstSeen = existing?.firstSeen ?: now,
+                lastSeen = now,
+                suspicious = existing?.suspicious ?: false,
+            ),
+        )
     }
 
     @Suppress("DEPRECATION")
@@ -276,6 +368,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 key = "WIFI:$bssid",
                 type = SourceType.WIFI,
                 name = ssid,
+                nameSource = if (ssid != null) "SSID Wi-Fi" else null,
                 address = bssid,
                 rssi = r.level,
                 rawRssi = r.level,
@@ -302,7 +395,12 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             Device(
                 key = "LAN:${host.ip}",
                 type = SourceType.LAN,
-                name = host.hostname,
+                name = host.netbiosName ?: host.hostname,
+                nameSource = when {
+                    host.netbiosName != null -> "NetBIOS"
+                    host.hostname != null -> "DNS lokal"
+                    else -> null
+                },
                 address = host.ip,
                 rssi = null,
                 rawRssi = null,

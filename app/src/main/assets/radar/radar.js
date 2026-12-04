@@ -772,10 +772,13 @@ function refreshPanel() {
   panel.classList.remove('hidden');
   $('p-icon').textContent = meta.emoji;
   $('p-icon').style.background = css(meta.color) + '33';
-  $('p-name').textContent = d.name || meta.label;
+  $('p-name').textContent = d.name || 'Nama tidak disiarkan';
+  $('p-name').style.fontStyle = d.name ? 'normal' : 'italic';
+  $('p-name').style.opacity = d.name ? '1' : '0.7';
   $('p-cat').textContent = d.cat || meta.label;
   $('p-cat').style.color = css(meta.color);
-  $('p-meta').textContent = [d.typeLabel, d.addr, d.vendor, d.det].filter(Boolean).join(' · ');
+  $('p-meta').textContent = [d.nsrc ? '👤 Nama dari: ' + d.nsrc : null, d.typeLabel, d.addr, d.vendor, d.det]
+    .filter(Boolean).join(' · ');
   $('p-rssi').textContent = d.rssi == null ? '—' : d.rssi + ' dBm';
   $('p-dist').textContent = d.type === 'LAN' ? 'Wi-Fi sama' : fmtDist(d.dist);
   $('p-seen').textContent = fmtAge(d.age);
