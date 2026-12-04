@@ -569,6 +569,10 @@ beamGeo.translate(0, 0.5, 0);
 const markerGeo = new THREE.RingGeometry(0.2, 0.3, 40);
 const pulseGeo = new THREE.RingGeometry(0.26, 0.31, 48);
 const hitGeo = new THREE.SphereGeometry(0.85, 10, 8);
+const dotGeo = new THREE.SphereGeometry(0.13, 14, 10);
+const dotMats = {};
+const dotMat = (kind) => dotMats[kind] || (dotMats[kind] = new THREE.MeshBasicMaterial({ color: KINDS[kind].color }));
+const FULL_MAX = 32; // jumlah maksimum model 3D lengkap (sisanya titik bercahaya) supaya tetap ringan
 const warnGeo = new THREE.RingGeometry(0.55, 0.62, 48);
 const selGeo = new THREE.RingGeometry(0.75, 0.82, 6);
 
@@ -619,10 +623,10 @@ function makeEntry(d) {
   const color = new THREE.Color(KINDS[kind].color);
   const g = new THREE.Group();
 
-  const icon = buildIcon(kind, color);
   const tilt = new THREE.Group();
   tilt.rotation.order = 'YXZ';
-  tilt.add(icon);
+  const dot = new THREE.Mesh(dotGeo, dotMat(kind));
+  tilt.add(dot);
   tilt.position.y = 1.15;
   g.add(tilt);
 
@@ -656,7 +660,7 @@ function makeEntry(d) {
   g.scale.setScalar(0.001);
   scene.add(g);
   return {
-    key: d.key, kind, color, g, icon, tilt, beam, marker, pulse, warn, sel, hit, label,
+    key: d.key, kind, color, g, icon: null, dot, tilt, beam, marker, pulse, warn, sel, hit, label,
     angle: hashAngle(d.key), ang: 0, radius: R, isLan: false, placed: false,
     appear: 0, removing: false, data: d, lanAngle: null,
   };
@@ -667,8 +671,8 @@ function disposeEntry(e) {
   const i = hitMeshes.indexOf(e.hit);
   if (i >= 0) hitMeshes.splice(i, 1);
   e.g.traverse((o) => {
-    if (o.geometry && ![beamGeo, markerGeo, pulseGeo, hitGeo, warnGeo, selGeo].includes(o.geometry)) o.geometry.dispose();
-    if (o.material) {
+    if (o.geometry && ![beamGeo, markerGeo, pulseGeo, hitGeo, warnGeo, selGeo, dotGeo].includes(o.geometry)) o.geometry.dispose();
+    if (o.material && !Object.values(dotMats).includes(o.material)) {
       if (o.material.map && !Object.values(TEX).includes(o.material.map)) o.material.map.dispose();
       o.material.dispose();
     }
@@ -842,8 +846,11 @@ canvas.addEventListener('pointerup', (ev) => {
 canvas.addEventListener('pointercancel', () => { pointers = Math.max(0, pointers - 1); tap = null; });
 
 // ---------------------------------------------------------------- loop animasi
+let resized = false;
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
+  // WebView bisa dimuat sebelum tampil (ukuran 0) — tunggu sampai ukurannya nyata.
+  if (!w || !h) return false;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.fov = w < h ? 56 : 46;
@@ -852,15 +859,21 @@ function resize() {
   const vHalf = THREE.MathUtils.degToRad(camera.fov / 2);
   const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
   const fit = (R * 1.1) / Math.tan(Math.min(hHalf, vHalf * 1.25));
-  const atHome = camera.position.distanceTo(HOME_POS) < 0.01;
+  const camOk = Number.isFinite(camera.position.lengthSq()) && camera.position.lengthSq() > 0;
+  const atHome = !camOk || camera.position.distanceTo(HOME_POS) < 0.01;
+  if (!Number.isFinite(fit)) return false;
   HOME_DIST = THREE.MathUtils.clamp(fit, 15, 55);
   HOME_POS.copy(HOME_DIR).multiplyScalar(HOME_DIST);
   controls.maxDistance = HOME_DIST * 1.5;
   if (atHome || !resized) camera.position.copy(HOME_POS);
+  if (!Number.isFinite(controls.target.lengthSq())) controls.target.set(0, 0, 0);
   resized = true;
+  lastW = w; lastH = h;
+  return true;
 }
-let resized = false;
+let lastW = 0, lastH = 0;
 window.addEventListener('resize', resize);
+if (window.ResizeObserver) new ResizeObserver(() => resize()).observe(document.documentElement);
 resize();
 
 const easeOutBack = (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
@@ -870,6 +883,12 @@ let scanLevel = 0;
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
+  if (!resized || window.innerWidth !== lastW || window.innerHeight !== lastH) {
+    if (!resize()) return;
+  }
+  if (!Number.isFinite(camera.position.lengthSq())) {
+    camera.position.copy(HOME_POS); controls.target.set(0, 0, 0); fly = null;
+  }
   t += dt;
 
   scanLevel += ((scanning ? 1 : 0) - scanLevel) * Math.min(1, dt * 3);
@@ -902,6 +921,10 @@ function animate() {
   const ranked = [...devices.values()].filter((e) => !e.removing && !e.isLan)
     .sort((a, b) => (b.data.rssi ?? -200) - (a.data.rssi ?? -200));
   const rank = new Map(ranked.map((e, i) => [e.key, i]));
+  const tier = (e) => (e.key === selectedKey ? 0 : (e.data.fol || e.data.trk) ? 1 : e.data.sus ? 2 : e.isLan ? 4 : 3);
+  const prioList = [...devices.values()].filter((e) => !e.removing && !hidden.has(e.kind))
+    .sort((a, b) => tier(a) - tier(b) || (b.data.rssi ?? -200) - (a.data.rssi ?? -200));
+  const fullSet = new Set(prioList.slice(0, FULL_MAX).map((e) => e.key));
   const labelScale = THREE.MathUtils.clamp(camDist / 20, 0.5, 2.2);
   const iconScale = THREE.MathUtils.clamp(camDist / 17, 1, 2.2);
   me.scale.setScalar(iconScale * 0.85);
@@ -930,13 +953,21 @@ function animate() {
     const da = ((sweep - Math.atan2(-e.g.position.z, e.g.position.x)) % TAU + TAU) % TAU;
     const flash = e.isLan ? 0 : Math.exp(-da * 5) * scanLevel;
 
+    const full = fullSet.has(e.key);
     e.tilt.scale.setScalar(iconScale);
-    e.tilt.position.y = 0.35 + 0.8 * iconScale + Math.sin(t * 1.7 + e.angle * 3) * 0.08 * iconScale;
+    e.tilt.position.y = full
+      ? 0.35 + 0.8 * iconScale + Math.sin(t * 1.7 + e.angle * 3) * 0.08 * iconScale
+      : 0.15 + 0.3 * iconScale;
     e.tilt.rotation.y = azim;
     e.tilt.rotation.x = tiltX;
     e.beam.scale.y = e.tilt.position.y;
     e.hit.position.y = e.tilt.position.y * 0.8;
     e.hit.scale.set(iconScale, iconScale * 1.4, iconScale);
+    if (full && !e.icon) { e.icon = buildIcon(e.kind, e.color); e.tilt.add(e.icon); }
+    if (e.icon) e.icon.visible = full;
+    e.dot.visible = !full;
+    if (!full) e.dot.scale.setScalar(1 + flash * 0.8);
+    if (full) {
     if (e.key === selectedKey) e.icon.rotation.y += dt * 1.6;
     else e.icon.rotation.y = Math.sin(t * 0.9 + e.angle * 5) * 0.55;
     for (const mm of e.icon.userData.mats) mm.m.emissiveIntensity = mm.base + flash * 0.9;
@@ -945,22 +976,27 @@ function animate() {
       if (o.userData.rec) o.visible = Math.sin(t * 6) > 0;
       if (o.userData.blink !== undefined) o.material.opacity = 1, o.visible = ((t * 2.5) % 4) > o.userData.blink;
     });
+    }
 
+    e.beam.visible = full;
     e.beam.material.opacity = (stale ? 0.12 : 0.35) + flash * 0.5;
+    e.marker.scale.setScalar(full ? 1 : 0.55);
     e.marker.material.opacity = (stale ? 0.35 : 0.8) + flash * 0.2;
+    e.pulse.visible = full;
     const freq = 0.3 + strength * 1.5;
     const ph = (t * freq + e.angle) % 1;
     e.pulse.scale.setScalar(1 + ph * 3.2);
     e.pulse.material.opacity = stale ? 0 : (1 - ph) * 0.65;
 
     const alert = d.trk || d.fol || d.sus;
+    e.warn.visible = !!alert && full;
     e.warn.material.opacity = alert ? 0.45 + 0.4 * Math.sin(t * (d.fol ? 9 : 4)) : 0;
     if (e.sel.visible) e.sel.rotation.z += dt * 1.5;
 
     const important = alert || e.key === selectedKey;
     const r = rank.get(e.key);
     e.label.visible = false;
-    if (e.g.visible && e.appear > 0.5) {
+    if (e.g.visible && e.appear > 0.5 && (full || camDist < 12)) {
       const prio = (e.key === selectedKey ? 0 : important ? 1 : 2) * 1000 + (e.isLan ? 500 : 0) + (r ?? 0);
       labelCandidates.push({ e, prio, stale });
     }
@@ -971,10 +1007,10 @@ function animate() {
   const placed = [];
   const W = window.innerWidth, H = window.innerHeight;
   const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const maxLabels = camDist < 12 ? 14 : 8;
+  const maxLabels = camDist < 12 ? 12 : 7;
   const wp3 = new THREE.Vector3();
   for (const { e, prio, stale } of labelCandidates) {
-    if (placed.length >= maxLabels && prio >= 1000) break;
+    if (placed.length >= maxLabels && e.key !== selectedKey) break;
     const d = e.data;
     const lh = 0.594 * labelScale, lw = 1.9 * labelScale;
     e.label.scale.set(lw, lh, 1);
@@ -987,7 +1023,7 @@ function animate() {
     const ph = lh / (2 * depth * tanHalf) * H, pw = ph * (lw / lh);
     const rect = [px - pw / 2 - 3, py - ph / 2 - 3, px + pw / 2 + 3, py + ph / 2 + 3];
     const overlap = placed.some((q) => rect[0] < q[2] && rect[2] > q[0] && rect[1] < q[3] && rect[3] > q[1]);
-    if (overlap && prio >= 1000) continue;
+    if (overlap && e.key !== selectedKey) continue;
     placed.push(rect);
     e.label.visible = true;
     const sub = e.isLan ? (KINDS[e.kind].label + ' · Wi-Fi') : `${d.rssi} dBm · ${fmtDist(d.dist)}`;

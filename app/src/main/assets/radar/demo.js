@@ -28,11 +28,22 @@ function dist(rssi, type) {
   return Math.pow(10, (-59 - rssi) / 25);
 }
 
+function manySample(n) {
+  const kinds = SAMPLE.filter((x) => x[4] !== 'LAN');
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const b = kinds[i % kinds.length];
+    out.push([`${b[4]}:X${i}`, b[1] ? `${b[1]} ${i}` : null, b[2], b[3], b[4], -55 - ((i * 37) % 45), b[6]]);
+  }
+  return out.concat(SAMPLE.filter((x) => x[4] === 'LAN'));
+}
+
 export function startDemo(update) {
   let tick = 0;
+  const base = location.search.includes('demo=many') ? manySample(180) : SAMPLE;
   const push = () => {
     tick++;
-    const devices = SAMPLE.map(([key, name, cat, kind, type, rssi, extra]) => {
+    const devices = base.map(([key, name, cat, kind, type, rssi, extra]) => {
       const r = rssi == null ? null : Math.round(rssi + Math.sin(tick * 0.7 + key.length) * 3);
       return {
         key, name, cat, kind, type,
